@@ -328,7 +328,7 @@ def build_forecast_email(
     ]
     context.append(
         f"Range High\u2013Low rata-rata: {_usd(fc.avg_range_5)} (5 hari), {_usd(fc.avg_range_20)} (20 hari); "
-        f"perkiraan hari ini {_usd(fc.high_q[1] - fc.low_q[1])}."
+        f"perkiraan hari ini {_usd(fc.typical_range)}."
     )
     if accuracy is not None:
         if accuracy.get("ready"):

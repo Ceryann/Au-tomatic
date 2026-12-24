@@ -61,6 +61,7 @@ class Forecast:
     realized_low: Optional[float]
     avg_range_5: float = 0.0           # mean High-Low of the last 5 complete sessions ($)
     avg_range_20: float = 0.0          # same over 20 sessions ($)
+    typical_range: float = 0.0         # median simulated High-Low of the target day ($)
     notes: list[str] = field(default_factory=list)
     diag: dict = field(default_factory=dict)      # every intermediate number (for the report)
 
@@ -159,7 +160,7 @@ def event_segments(
     """
     n = len(weights)
     if event_times:
-        inside = sorted(t for t in event_times if cuts[0] <= t <= cuts[-1])[:max_events]
+        inside = sorted({t for t in event_times if cuts[0] <= t <= cuts[-1]})[:max_events]
         return [min(max(int(np.searchsorted(cuts, t, side="right")) - 1, 0), n - 1) for t in inside]
     mid = float(np.searchsorted(np.cumsum(weights), weights.sum() / 2.0))
     return [int(min(mid, n - 1))]
@@ -408,5 +409,6 @@ def forecast_day(
         realized_high=realized_high, realized_low=realized_low,
         avg_range_5=float((bundle.candles['High'] - bundle.candles['Low']).tail(5).mean()),
         avg_range_20=float((bundle.candles['High'] - bundle.candles['Low']).tail(20).mean()),
+        typical_range=float(np.median(high_s - low_s)),
         notes=notes, diag=diag,
     )
