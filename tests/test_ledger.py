@@ -173,6 +173,16 @@ def test_live_accuracy_window_and_ready_flag():
     assert none["n"] == 0 and not none["ready"]
 
 
+def test_live_accuracy_ignores_sessions_when_the_market_was_closed():
+    row = {"settled": 1, "p_up": 0.5, "up_actual": 1.0, "close_hit": 1.0, "high_hit": 1.0, "low_hit": 1.0}
+    ledger = pd.DataFrame([
+        row | {"session": "2026-12-24"},
+        row | {"session": "2026-12-25", "close_hit": 0.0, "high_hit": 0.0, "low_hit": 0.0},
+    ])
+    acc = live_accuracy(ledger, window=30, min_n=1, exclude={"2026-12-25"})
+    assert acc["n"] == 1 and acc["close"] == 1.0 and acc["high"] == 1.0 and acc["low"] == 1.0
+
+
 def test_csv_roundtrip_and_bad_files():
     cfg, b, fc = _forecast()
     led = upsert_forecast(empty_ledger(), fc, b, b.now_utc)

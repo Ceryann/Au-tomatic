@@ -236,10 +236,11 @@ def test_calibration_of_the_70_percent_band_on_synthetic_data():
     cfg = fast_cfg()
     full = T.make_hourly(T.FIRST_SUNDAY, 111, seed=21, start_price=3000.0)
     tz, hour = T.TZ, T.HOUR
-    from src.data_fetcher import build_ny_close_candles
+    from src.data_fetcher import build_ny_close_candles, closed_sessions
 
     truth = build_ny_close_candles(full, tz, hour, T.utc("2026-02-01 00:00"))
     labels = truth.index[-70:-5]
+    labels = labels[~labels.strftime("%Y-%m-%d").isin(closed_sessions(cfg))]   # no forecast on closed days
     hit = {"close": 0, "high": 0, "low": 0}
     n = 0
     for label in labels[::1]:
@@ -270,6 +271,19 @@ def test_backtest_module_runs_and_reports_sane_numbers():
     assert rep.pinball_baseline > 0 and rep.pinball_model > 0
     assert 0.0 <= rep.brier <= 1.0
     assert any("Coverage" in line for line in rep.lines())
+
+
+def test_backtest_does_not_score_market_closed_sessions():
+    from src.evaluation import run_backtest
+
+    cfg = fast_cfg()
+    full = T.make_hourly(T.FIRST_SUNDAY, 111, seed=51, start_price=3000.0)
+    cfg["data"]["holidays"] = {}
+    rep = run_backtest(full, cfg, n_sessions=15)
+    day = rep.table["session"].iloc[-3]
+    cfg["data"]["holidays"] = {str(day): {"name": "Closed", "market_closed": True}}
+    rep2 = run_backtest(full, cfg, n_sessions=15)
+    assert day not in set(rep2.table["session"]) and rep2.skipped == rep.skipped
 
 
 def test_computation_report_shows_every_step_and_charts():

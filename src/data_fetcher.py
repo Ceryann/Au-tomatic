@@ -39,7 +39,7 @@ class DataError(RuntimeError):
 
 
 class MarketClosedError(DataError):
-    """No usable data AND the target session is a listed market-closed holiday (`absent_ok`).
+    """The target session is `market_closed`, or it is `absent_ok` and no data is usable.
 
     Subclasses DataError so any caller that does not know about it still treats it as a failure.
     `main.py` catches it first and sends the short "market closed" email instead of an error email.
@@ -112,14 +112,19 @@ def target_label(now_utc: pd.Timestamp, tz: str, cutoff_hour: int) -> pd.Timesta
 # US-holiday awareness (Task A1)
 # --------------------------------------------------------------------------
 def holiday_map(cfg: dict) -> dict[str, dict]:
-    """`data.holidays` as {"YYYY-MM-DD": {"name": str, "absent_ok": bool}} (tolerates missing key)."""
+    """`data.holidays` as {"YYYY-MM-DD": {"name", "absent_ok", "market_closed"}} (tolerates missing key).
+
+    `market_closed` implies `absent_ok`.
+    """
     raw = cfg.get("data", {}).get("holidays") or {}
     out: dict[str, dict] = {}
     for key, val in raw.items():
         val = val or {}
+        closed = bool(val.get("market_closed", False))
         out[str(key)[:10]] = {
             "name": str(val.get("name", "US holiday")),
-            "absent_ok": bool(val.get("absent_ok", False)),
+            "absent_ok": closed or bool(val.get("absent_ok", False)),
+            "market_closed": closed,
         }
     return out
 
@@ -127,6 +132,11 @@ def holiday_map(cfg: dict) -> dict[str, dict]:
 def holiday_for(label, cfg: dict) -> Optional[dict]:
     """Holiday entry for a session label, or None on an ordinary day."""
     return holiday_map(cfg).get(pd.Timestamp(label).strftime("%Y-%m-%d"))
+
+
+def closed_sessions(cfg: dict) -> set[str]:
+    """Session labels on which gold does not trade, whatever the data feed returns."""
+    return {day for day, h in holiday_map(cfg).items() if h["market_closed"]}
 
 
 def _previous_weekday(label: pd.Timestamp) -> pd.Timestamp:
@@ -347,6 +357,7 @@ def validate_candles(
         ))
 
     full = pd.bdate_range(candles.index[0], candles.index[-1])
+    full = full[~full.strftime("%Y-%m-%d").isin(closed_sessions(cfg))]
     missing = len(full.difference(candles.index))
     if missing > d["max_missing_weekdays"]:
         warnings.append(Note("Hari kerja hilang di riwayat",
@@ -476,6 +487,10 @@ def _bundle_from_hourly(
 
     _check_feed_freshness(hourly.index[-1], now_utc, tz, d["max_stale_hours"])
 
+    # The feed can still quote on closed days. Those bars never reach the candles or the model.
+    labels = pd.DatetimeIndex(session_label_for(hourly.index, tz, hour))
+    hourly = hourly[~labels.strftime("%Y-%m-%d").isin(closed_sessions(cfg))]
+
     candles_all = build_ny_close_candles(hourly, tz, hour, now_utc)
     complete = candles_all[candles_all["complete"]]
     complete, holiday_notes = drop_empty_holiday_sessions(complete, cfg)
@@ -542,6 +557,7 @@ def _bundle_from_daily(symbol: str, is_futures: bool, cfg: dict, now_utc: pd.Tim
     df.index = df.index.tz_localize(None)
     df = df[~df.index.duplicated(keep="last")]
     df = df[df.index.day_of_week < 5]
+    df = df[~df.index.strftime("%Y-%m-%d").isin(closed_sessions(cfg))]
     df.index.name = "session"
 
     expected = last_complete_label(now_utc, tz, hour)
@@ -576,6 +592,11 @@ def get_gold_bundle(cfg: dict, now_utc: Optional[pd.Timestamp] = None) -> DataBu
     """
     now = pd.Timestamp.now(tz="UTC") if now_utc is None else pd.Timestamp(now_utc)
     now = now.tz_localize("UTC") if now.tzinfo is None else now.tz_convert("UTC")
+
+    target = target_label(now, cfg["market"]["candle_cutoff_tz"], cfg["market"]["candle_cutoff_hour"])
+    h = holiday_for(target, cfg)
+    if h and h["market_closed"]:   # no forecast, no download: the broker has no candle today
+        raise MarketClosedError(target, h["name"], [])
 
     failures: list[str] = []
     attempts: list[tuple[str, Callable[[], DataBundle]]] = []
@@ -613,8 +634,6 @@ def get_gold_bundle(cfg: dict, now_utc: Optional[pd.Timestamp] = None) -> DataBu
         bundle.warnings = failures + bundle.warnings
         return bundle
 
-    target = target_label(now, cfg["market"]["candle_cutoff_tz"], cfg["market"]["candle_cutoff_hour"])
-    h = holiday_for(target, cfg)
     if h and h["absent_ok"]:       # a listed closed-market day with no data is expected, not a fault
         raise MarketClosedError(target, h["name"], failures)
     raise DataError("All data sources failed. " + " | ".join(failures))

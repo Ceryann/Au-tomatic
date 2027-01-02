@@ -30,7 +30,7 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
-from src.data_fetcher import DataError, MarketClosedError, fetch_macro_daily, get_gold_bundle
+from src.data_fetcher import DataError, MarketClosedError, closed_sessions, fetch_macro_daily, get_gold_bundle
 from src.email_dispatcher import (
     build_data_check_email,
     build_error_email,
@@ -130,7 +130,8 @@ def main(argv=None) -> int:
                     ledger = load_ledger(ledger_path)
                     ledger, n_set = settle(ledger, bundle.candles)
                     accuracy = live_accuracy(ledger, cfg["ledger"]["window"], cfg["ledger"]["min_n"],
-                                             late_after=float(cfg["email"].get("late_run_hours", 2.0)))
+                                             late_after=float(cfg["email"].get("late_run_hours", 2.0)),
+                                             exclude=closed_sessions(cfg))
                     log.info("Ledger: %d rows, settled %d new, live n=%d", len(ledger), n_set, accuracy["n"])
                 except Exception as exc:  # noqa: BLE001
                     ledger = None

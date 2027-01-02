@@ -20,7 +20,7 @@ workflow alive.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
+from typing import Iterable, Optional
 
 import numpy as np
 import pandas as pd
@@ -136,13 +136,15 @@ def settle(ledger: pd.DataFrame, candles: pd.DataFrame) -> tuple[pd.DataFrame, i
     return ledger, settled_now
 
 
-def live_accuracy(ledger: pd.DataFrame, window: int = 30, min_n: int = 10, late_after: float = 2.0) -> dict:
+def live_accuracy(ledger: pd.DataFrame, window: int = 30, min_n: int = 10, late_after: float = 2.0,
+                  exclude: Iterable[str] = ()) -> dict:
     """Coverage of the P15-P85 bands over the last `window` settled sessions.
 
     Also counts how many of those rows came from an on-time run (elapsed < `late_after` hours after the
     open), from a mid-session run, or have no timing recorded (rows written before `elapsed_h` existed).
     A mid-session forecast knows part of the day already, so the two kinds are not like for like."""
-    s = ledger[ledger["settled"] == 1].sort_values("session").tail(window)
+    s = ledger[(ledger["settled"] == 1) & ~ledger["session"].isin(list(exclude))]
+    s = s.sort_values("session").tail(window)
     n = len(s)
     if n == 0:
         return {"n": 0, "ready": False, "min_n": min_n, "close": np.nan, "high": np.nan,

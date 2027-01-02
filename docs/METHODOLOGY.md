@@ -13,7 +13,7 @@ Yang **bukan** tujuannya: sinyal entry, SL, TP, atau tebakan arah. Hasil uji (ba
 1. **Sumber:** Twelve Data XAU/USD spot per jam (paket gratis, riwayat sekitar 2,8 tahun). Cadangan: Yahoo `GC=F` (futures, diberi label karena basisnya berbeda dari spot).
 2. **Candle D1:** bar per jam dikelompokkan ke sesi yang berakhir 17:00 New York. Candle yang belum selesai dibuang.
 3. **Validasi:** tanggal candle terakhir harus sesuai sesi yang diharapkan, OHLC konsisten, jumlah bar per sesi cukup (`data.min_bars_per_session`), dan feed tidak basi. Jika gagal, yang dikirim adalah email "prediksi tidak tersedia", **tidak pernah angka basi**.
-4. **Hari libur AS:** sesi yang terdaftar di `data.holidays` diperiksa dengan ambang bar lebih rendah dan, bila `absent_ok`, boleh kosong. Daftar dan ambangnya masih **sementara** sampai `tools/probe_holidays.py` dijalankan di data asli. Bila sesi target adalah hari libur `absent_ok` dan semua sumber data gagal, yang dikirim adalah email singkat "pasar libur", bukan email error.
+4. **Hari libur AS:** sesi yang terdaftar di `data.holidays` diperiksa dengan ambang bar lebih rendah dan, bila `absent_ok`, boleh kosong. Sesi `market_closed` (25 Des, 1 Jan, Jumat Agung) selalu menghasilkan email "pasar libur" dan dikeluarkan dari riwayat serta akurasi live. Daftar dan ambangnya masih **sementara** sampai `tools/probe_holidays.py` dijalankan di data asli. Bila sesi target adalah hari libur `absent_ok` dan semua sumber data gagal, yang dikirim adalah email singkat "pasar libur", bukan email error.
 5. **Akhir pekan:** run hari Senin memakai harga acuan close Jumat dan menambah risiko gap (`model.jumps.sunday_mult`).
 
 ## 3. Model

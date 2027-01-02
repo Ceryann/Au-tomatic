@@ -29,6 +29,7 @@ from .data_fetcher import (
     DataError,
     _bundle_from_hourly,
     build_ny_close_candles,
+    closed_sessions,
     session_end_utc,
 )
 from .quant_engine import calibrate_jumps, ewma_vol_series, forecast_day
@@ -91,6 +92,7 @@ def run_backtest(
     end_probe = hourly_full.index[-1] + pd.Timedelta(hours=2)
     truth_all = build_ny_close_candles(hourly_full, tz, hour, end_probe)
     truth = truth_all[truth_all["complete"]]
+    truth = truth[~truth.index.strftime("%Y-%m-%d").isin(closed_sessions(cfg))]
     labels = truth.index[-n_sessions:]
 
     rows = []

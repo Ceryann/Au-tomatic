@@ -27,6 +27,7 @@ from src.data_fetcher import (  # noqa: E402
     DataError,
     MarketClosedError,
     build_ny_close_candles,
+    closed_sessions,
     drop_empty_holiday_sessions,
     get_gold_bundle,
     last_complete_label,
@@ -1057,6 +1058,56 @@ def test_readme_secrets_table_matches_workflow():
     assert used, "no secrets found in the workflows: the test would pass vacuously"
     assert used <= documented, f"used by a workflow but missing in README: {sorted(used - documented)}"
     assert documented <= used, f"listed in README but unused by any workflow: {sorted(documented - used)}"
+
+
+
+# ------------------------------------------- `market_closed`: closed even when the feed still has bars
+def _closed_cfg(date: str = "2026-01-15") -> dict:
+    cfg = load_cfg()
+    cfg["data"]["holidays"] = {date: {"name": "Christmas Day", "market_closed": True}}
+    return cfg
+
+
+def test_market_closed_target_gives_the_closed_notice_even_with_full_data():
+    now = utc("2026-01-14 22:30")                          # target session = 2026-01-15
+    with FakeTD(hourly_until(now)):
+        try:
+            get_gold_bundle(_closed_cfg(), now_utc=now)
+            raise AssertionError("expected MarketClosedError")
+        except MarketClosedError as exc:
+            assert exc.label == HOL_LABEL and exc.holiday_name == "Christmas Day"
+
+
+def test_market_closed_session_is_left_out_of_history():
+    now = utc("2026-01-15 22:30")                          # the run right after the closed day
+    hourly = hourly_until(now)                             # feed still has all 24 bars that day
+    with FakeTD(hourly):
+        b = get_gold_bundle(_closed_cfg(), now_utc=now)
+    assert HOL_LABEL not in b.candles.index
+    assert b.candles.index[-1] == pd.Timestamp("2026-01-14")
+    assert HOL_LABEL not in set(session_label_for(b.hourly.index, TZ, HOUR))
+    assert b.reference_price == float(b.hourly["Close"].iloc[-1])
+
+
+def test_listed_market_closed_days_do_not_count_as_missing_history():
+    complete = _complete(hourly_until(HOL_NOW), HOL_NOW)
+    complete = complete.drop(index=[HOL_LABEL - pd.Timedelta(days=1)])
+    cfg = _closed_cfg("2026-01-14")
+    cfg["data"]["max_missing_weekdays"] = 0
+    base = validate_candles(complete, load_cfg() | {"data": cfg["data"] | {"holidays": {}}},
+                            last_complete_label(HOL_NOW, TZ, HOUR))
+    now_listed = validate_candles(complete, cfg, last_complete_label(HOL_NOW, TZ, HOUR))
+    count = lambda ws: [note_title(x) for x in ws].count("Hari kerja hilang di riwayat")
+    assert count(base) == 1 and count(now_listed) == 0, (base, now_listed)
+
+
+def test_real_config_closes_full_holidays_but_not_half_days():
+    closed = closed_sessions(load_cfg())
+    for d in ("2025-12-25", "2026-01-01", "2026-04-03", "2026-12-25", "2027-01-01",
+              "2027-03-26", "2027-12-24"):
+        assert d in closed, d
+    for d in ("2026-11-26", "2026-12-24", "2026-12-31", "2027-11-25", "2027-12-31"):
+        assert d not in closed, d
 
 
 if __name__ == "__main__":
